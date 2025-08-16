@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voltage Analysis Dashboard</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div class="container">
+        <h1>🔋 Voltage Analysis Dashboard</h1>
+        
+        <div class="upload-section">
+            <h3>Upload Your CSV File</h3>
+            <p>Upload a CSV file with voltage data to analyze</p>
+            <input type="file" id="csvFile" accept=".csv" />
+            <br>
+            <button onclick="analyzeData()">Analyze Data</button>
+            <button onclick="generateReport()">Generate Excel Report</button>
+        </div>
+
+        <div class="loading" id="loading">
+            <h3>Analyzing data...</h3>
+            <p>Please wait while we process your file...</p>
+        </div>
+
+        <div class="error" id="error"></div>
+
+        <div class="results" id="results">
+            <h2>Analysis Results</h2>
+            
+            <div class="summary-stats" id="summaryStats">
+                <!-- Summary statistics will be populated here -->
+            </div>
+
+            <div class="chart-section">
+                <h3>Voltage Data with 5-Day Moving Average</h3>
+                <img id="voltageChart" class="chart-image" style="display: none;" />
+            </div>
+
+            <div class="chart-section">
+                <h3>Local Peaks and Lows</h3>
+                <img id="peaksChart" class="chart-image" style="display: none;" />
+            </div>
+
+            <div class="chart-section">
+                <h3>Downward Acceleration Points</h3>
+                <img id="accelChart" class="chart-image" style="display: none;" />
+            </div>
+
+            <div class="chart-container">
+                <h3>Voltage Below 20</h3>
+                <div id="below20Table"></div>
+            </div>
+
+            <div class="peaks-lows-wrapper">
+                <div class="chart-container">
+                    <h3>Local Peaks</h3>
+                    <div id="peaksTable"></div>
+                </div>
+
+                <div class="chart-container">
+                    <h3>Local Lows</h3>
+                    <div id="lowsTable"></div>
+                </div>
+            </div>
+
+            <div class="chart-container">
+                <h3>Downward Acceleration Points</h3>
+                <div id="accelTable"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function showLoading() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('results').style.display = 'none';
+            document.getElementById('error').style.display = 'none';
+        }
+
+        function hideLoading() {
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        function showError(message) {
+            document.getElementById('error').textContent = message;
+            document.getElementById('error').style.display = 'block';
+            hideLoading();
+        }
+
+        function analyzeData() {
+            const fileInput = document.getElementById('csvFile');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('Please select a CSV file first.');
+                return;
+            }
+
+            showLoading();
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            fetch('/analyze', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                hideLoading();
+                if (data.error) {
+                    showError(data.error);
+                } else {
+                    displayResults(data);
+                }
+            })
+            .catch(error => {
+                showError('Error analyzing data: ' + error.message);
+            });
+        }
+
+        function generateReport() {
+            const fileInput = document.getElementById('csvFile');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('Please select a CSV file first.');
+                return;
+            }
+
+            showLoading();
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            fetch('/report', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.blob())
+            .then(blob => {
+                hideLoading();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'Voltage_Analysis_Report.xlsx';
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+            })
+            .catch(error => {
+                showError('Error generating report: ' + error.message);
+            });
+        }
+
+        function displayResults(data) {
+            document.getElementById('results').style.display = 'block';
+            
+            // Display summary statistics
+            displaySummaryStats(data.summary);
+            
+            // Display Python-generated charts
+            displayPythonCharts(data.charts);
+            
+            // Display tables
+            displayTable('below20Table', data.voltage_below_20, 'Voltage Below 20');
+            displayTable('peaksTable', data.peaks, 'Local Peaks');
+            displayTable('lowsTable', data.lows, 'Local Lows');
+            displayTable('accelTable', data.downward_acceleration_points, 'Downward Acceleration Points');
+        }
+
+        function displaySummaryStats(summary) {
+            const container = document.getElementById('summaryStats');
+            container.innerHTML = `
+                <div class="stat-card">
+                    <div class="stat-value">${summary.count || 0}</div>
+                    <div class="stat-label">Total Readings</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${(summary.min || 0).toFixed(2)}</div>
+                    <div class="stat-label">Min Voltage</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${(summary.max || 0).toFixed(2)}</div>
+                    <div class="stat-label">Max Voltage</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${(summary.mean || 0).toFixed(2)}</div>
+                    <div class="stat-label">Mean Voltage</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${summary.start ? new Date(summary.start).toLocaleDateString() : 'N/A'}</div>
+                    <div class="stat-label">Start Date</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${summary.end ? new Date(summary.end).toLocaleDateString() : 'N/A'}</div>
+                    <div class="stat-label">End Date</div>
+                </div>
+            `;
+        }
+
+        function displayPythonCharts(charts) {
+            console.log('Displaying charts:', charts);
+            
+            if (charts && charts.voltage_ma) {
+                const voltageChart = document.getElementById('voltageChart');
+                voltageChart.onerror = function() {
+                    console.error('Failed to load voltage chart:', charts.voltage_ma);
+                    this.style.display = 'none';
+                };
+                voltageChart.onload = function() {
+                    console.log('Voltage chart loaded successfully');
+                };
+                voltageChart.src = charts.voltage_ma;
+                voltageChart.style.display = 'block';
+                console.log('Voltage chart src set to:', charts.voltage_ma);
+            } else {
+                console.log('No voltage chart data available');
+            }
+            
+            if (charts && charts.peaks_lows) {
+                const peaksChart = document.getElementById('peaksChart');
+                peaksChart.onerror = function() {
+                    console.error('Failed to load peaks/lows chart:', charts.peaks_lows);
+                    this.style.display = 'none';
+                };
+                peaksChart.onload = function() {
+                    console.log('Peaks/lows chart loaded successfully');
+                };
+                peaksChart.src = charts.peaks_lows;
+                peaksChart.style.display = 'block';
+                console.log('Peaks/lows chart src set to:', charts.peaks_lows);
+            } else {
+                console.log('No peaks/lows chart data available');
+            }
+            
+            if (charts && charts.acceleration) {
+                const accelChart = document.getElementById('accelChart');
+                accelChart.onerror = function() {
+                    console.error('Failed to load acceleration chart:', charts.acceleration);
+                    this.style.display = 'none';
+                };
+                accelChart.onload = function() {
+                    console.log('Acceleration chart loaded successfully');
+                };
+                accelChart.src = charts.acceleration;
+                accelChart.style.display = 'block';
+                console.log('Acceleration chart src set to:', charts.acceleration);
+            } else {
+                console.log('No acceleration chart data available');
+            }
+        }
+
+        function displayTable(containerId, data, title) {
+            const container = document.getElementById(containerId);
+            if (!data || data.length === 0) {
+                container.innerHTML = `<p style="text-align: center; color: #666;">No ${title} found</p>`;
+                return;
+            }
+            
+            const headers = Object.keys(data[0]);
+            let tableHTML = '<table class="data-table"><thead><tr>';
+            headers.forEach(header => {
+                tableHTML += `<th>${header}</th>`;
+            });
+            tableHTML += '</tr></thead><tbody>';
+            
+            data.forEach(row => {
+                tableHTML += '<tr>';
+                headers.forEach(header => {
+                    let value = row[header];
+                    if (header === 'Timestamp' && value) {
+                        try {
+                            value = new Date(value).toLocaleString();
+                        } catch (e) {
+                            value = value || 'N/A';
+                        }
+                    } else if (value === null || value === undefined) {
+                        value = 'N/A';
+                    }
+                    tableHTML += `<td>${value}</td>`;
+                });
+                tableHTML += '</tr>';
+            });
+            
+            tableHTML += '</tbody></table>';
+            container.innerHTML = tableHTML;
+        }
+    </script>
+</body>
+</html>
